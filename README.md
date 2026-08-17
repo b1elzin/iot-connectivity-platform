@@ -1,50 +1,72 @@
-# IoT Connectivity Platform
+# iot-connectivity-platform
 
-A multi-tenant connectivity control plane for reliable M2M/IoT activation at scale, including dual-network fallback without coupling business flows to a specific carrier.
+Bulk M2M activation lab. A batch is split into independently idempotent items and processed by a bounded worker pool. Each device can have a primary network and an optional fallback.
 
-## Architecture
+## Batch semantics
 
-```mermaid
-flowchart LR
-  C[Enterprise client] --> B[Bulk activation API]
-  B --> I[Item idempotency]
-  I --> W[Bounded worker pool]
-  W --> R[Network policy router]
-  R --> A[Network Alpha]
-  R --> BETA[Network Beta]
-  A --> S[Device connectivity state]
-  BETA --> S
-  S --> O[Batch summary]
+```json
+{
+  "tenantRef": "tenant-a",
+  "items": [
+    {
+      "requestId": "request-1001",
+      "deviceRef": "device-1001",
+      "primaryNetwork": "network-alpha",
+      "fallbackNetwork": "network-beta"
+    }
+  ]
+}
 ```
 
-## Capabilities
+Idempotency is scoped by `tenantRef + requestId`. The same request in another tenant is a different operation. Repeating it in the same tenant returns the original item with `replayed: true`.
 
-- Bulk activation with bounded concurrency
-- Per-item idempotency across repeated batches
-- Tenant isolation in idempotency keys and inventory
-- Provider-neutral routing policy
-- Primary and fallback network identities
-- Automatic fallback when the primary network is unavailable
-- Partial-success batch summaries
-- Synthetic scenarios for deterministic tests and demos
+The worker tries the primary route first. If it is unavailable and a different fallback is configured, it tries the fallback. `unavailableNetworks` is a deterministic test hook:
 
-## Run locally
+```json
+{
+  "tenantRef": "tenant-a",
+  "unavailableNetworks": ["network-alpha"],
+  "items": [
+    {
+      "requestId": "request-1002",
+      "deviceRef": "device-1002",
+      "primaryNetwork": "network-alpha",
+      "fallbackNetwork": "network-beta"
+    }
+  ]
+}
+```
+
+The item finishes as `ACTIVE_FALLBACK` and records both attempts.
+
+## Run
 
 ```bash
 npm install
 npm run dev
 ```
 
-```bash
-curl -X POST http://localhost:3005/v1/activation-batches \
-  -H "content-type: application/json" \
-  -d '{"tenantRef":"tenant-demo","items":[{"requestId":"request-1001","deviceRef":"device-1001","primaryNetwork":"network-alpha","fallbackNetwork":"network-beta"}]}'
+```text
+POST /v1/activation-batches
+GET  /v1/activation-batches
+GET  /v1/activation-batches/:id
 ```
 
-Add `"unavailableNetworks":["network-alpha"]` to demonstrate automatic fallback.
+Use `BATCH_CONCURRENCY` to change the local worker limit. Requests accept at most 500 items.
 
-## Design focus
+## Verify
 
-The API treats dual-network connectivity as a policy, not a separate provider-specific product. This keeps enterprise activation, inventory and service control independent of downstream network contracts.
+```bash
+npm run verify
+```
 
-See [ADR 001](docs/adr/001-provider-neutral-dual-network.md).
+Tests cover fallback, partial batches, tenant-scoped idempotency and duplicate request validation.
+
+## Current limitations
+
+- Batch and item state are in memory.
+- Concurrency is bounded inside one process; it is not a distributed worker pool.
+- Network adapters are simulated.
+- A failed idempotency key cannot be retried with a new policy yet.
+
+The policy boundary is described in [ADR 001](docs/adr/001-provider-neutral-dual-network.md).
