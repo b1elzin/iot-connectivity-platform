@@ -1,6 +1,6 @@
 # iot-connectivity-platform
 
-Bulk M2M activation lab. A batch is split into independently idempotent items and processed by a bounded worker pool. Each device can have a primary network and an optional fallback.
+Bulk M2M activation lab for dual-profile connectivity. A batch is split into independently idempotent items and processed by a bounded worker pool. Each device can have a primary network and an optional fallback profile.
 
 ## Batch semantics
 
